@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secret Santa</title>
+    <link href="https://fonts.googleapis.com/css?family=Mountains+of+Christmas:700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background: linear-gradient(120deg, #e53935, #e35d5b, #f7b733);
+            font-family: 'Mountains of Christmas', cursive;
+            color: #fff;
+            min-height: 100vh;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        .container {
+            background: rgba(255,255,255,0.15);
+            border-radius: 16px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+            padding: 2rem 3rem;
+            text-align: center;
+        }
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 1rem;
+            text-shadow: 2px 2px 8px #e53935;
+        }
+        input[type="text"] {
+            padding: 0.5rem;
+            border-radius: 8px;
+            border: none;
+            font-size: 1.2rem;
+            margin-bottom: 1rem;
+        }
+        button {
+            background: #43a047;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 0.7rem 1.5rem;
+            font-size: 1.2rem;
+            cursor: pointer;
+            box-shadow: 0 2px 8px #43a04799;
+        }
+        button:hover {
+            background: #388e3c;
+        }
+        .result {
+            margin-top: 1.5rem;
+            font-size: 1.3rem;
+            background: rgba(255,255,255,0.2);
+            border-radius: 8px;
+            padding: 1rem;
+        }
+        .santa-hat {
+            font-size: 3rem;
+            margin-bottom: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="santa-hat">🎅</div>
+        <h1 id="greeting">Secret Santa</h1>
+        <button id="revealBtn" hidden>Visa vem du ska ge till 🎁</button>
+        <div class="result" id="result" hidden></div>
+    </div>
+    <script>
+        const PAYLOAD_LEN = 64;
+
+        function b64urlToBytes(s) {
+            s = s.replace(/-/g, '+').replace(/_/g, '/');
+            s += '='.repeat((4 - s.length % 4) % 4);
+            return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+        }
+
+        async function keystream(salt, n) {
+            const out = new Uint8Array(Math.ceil(n / 32) * 32);
+            for (let i = 0; i * 32 < n; i++) {
+                const input = new Uint8Array(salt.length + 4);
+                input.set(salt);
+                new DataView(input.buffer).setUint32(salt.length, i);
+                out.set(new Uint8Array(await crypto.subtle.digest('SHA-256', input)), i * 32);
+            }
+            return out.subarray(0, n);
+        }
+
+        async function readToken(token) {
+            const raw = b64urlToBytes(token);
+            if (raw.length !== 8 + PAYLOAD_LEN) throw new Error('bad length');
+            const salt = raw.subarray(0, 8), ct = raw.subarray(8);
+            const ks = await keystream(salt, ct.length);
+            const pt = ct.map((b, i) => b ^ ks[i]);
+            const parts = new TextDecoder('utf-8', { fatal: true }).decode(pt).trimEnd().split('\n');
+            if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error('bad payload');
+            return parts;
+        }
+
+        (async () => {
+            const greeting = document.getElementById('greeting');
+            const btn = document.getElementById('revealBtn');
+            const result = document.getElementById('result');
+            const token = location.hash.slice(1);
+            try {
+                if (!token) throw new Error('no token');
+                const [giver, receiver] = await readToken(token);
+                greeting.textContent = `Hej ${giver}!`;
+                btn.hidden = false;
+                btn.addEventListener('click', () => {
+                    result.textContent = `Du ska ge en julklapp till: ${receiver} 🎄`;
+                    result.hidden = false;
+                    btn.hidden = true;
+                });
+            } catch (e) {
+                result.textContent = '❌ Länken verkar trasig. Kontrollera att du kopierat hela länken.';
+                result.hidden = false;
+            }
+        })();
+    </script>
+</body>
+</html>
